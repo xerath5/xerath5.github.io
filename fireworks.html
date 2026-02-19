@@ -2,20 +2,15 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Made by Alex.Ma - Performance Max</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Made by Alex.Ma - Dynamic Shapes</title>
     <style>
         body { margin: 0; background: #000; overflow: hidden; touch-action: none; }
-        /* 性能优化：强制 Canvas 在 CSS 层面上全屏，但渲染分辨率由 JS 控制 */
-        canvas { 
-            display: block; 
-            width: 100vw; 
-            height: 100vh; 
-            image-rendering: auto; 
-        }
+        canvas { display: block; width: 100%; height: 100%; }
         #hint {
-            position: absolute; bottom: 30px; width: 100%; text-align: center;
-            color: rgba(255,255,255,0.2); font-family: sans-serif; letter-spacing: 4px; pointer-events: none;
+            position: absolute; bottom: 5%; width: 100%; text-align: center;
+            color: rgba(255,255,255,0.15); font-family: sans-serif; 
+            letter-spacing: 2px; font-size: 12px; pointer-events: none;
         }
     </style>
 </head>
@@ -25,20 +20,29 @@
 
 <script>
 const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d', { alpha: false }); // 优化：关闭透明通道
-let width, height;
+const ctx = canvas.getContext('2d', { alpha: false });
+let width, height, isMobile;
 let fireworks = [];
 let particles = [];
 
-const GOLD = { h: 35, s: 100, l: 60 };  
-const BLUE = { h: 210, s: 100, l: 70 }; 
-const OTHERS = [{ h: 0, s: 100, l: 60 }, { h: 140, s: 100, l: 60 }];
+const COLORS = [
+    { h: 35, s: 100, l: 60 }, { h: 20, s: 100, l: 60 }, { h: 0, s: 100, l: 60 },
+    { h: 140, s: 100, l: 60 }, { h: 210, s: 100, l: 70 }, { h: 280, s: 100, l: 65 },
+    { h: 50, s: 100, l: 60 }, { h: 180, s: 100, l: 60 }
+];
+
+function getRandomColor(excludeColor = null) {
+    let filtered = COLORS;
+    if (excludeColor) filtered = COLORS.filter(c => c.h !== excludeColor.h);
+    return filtered[Math.floor(Math.random() * filtered.length)];
+}
 
 function resize() {
-    // 性能补丁：如果屏幕太宽（如4K），限制渲染分辨率，防止网页端卡顿
-    const scale = window.innerWidth > 1920 ? 0.7 : 1;
-    width = canvas.width = window.innerWidth * scale;
-    height = canvas.height = window.innerHeight * scale;
+    const dpr = window.devicePixelRatio || 1;
+    width = canvas.width = window.innerWidth * (window.innerWidth > 1000 ? 1 : dpr);
+    height = canvas.height = window.innerHeight * (window.innerWidth > 1000 ? 1 : dpr);
+    isMobile = window.innerWidth < 768;
+    if (window.innerWidth <= 1000 && dpr !== 1) ctx.scale(dpr, dpr);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -50,9 +54,9 @@ class Particle {
         this.vx = vx; this.vy = vy;
         this.alpha = 1;
         this.type = type; 
-        this.friction = type === 'ghost' ? 0.92 : 0.95;
-        this.gravity = type === 'ghost' ? 0.005 : 0.035;
-        this.decay = random(0.004, 0.01);
+        this.friction = type === 'ghost' ? 0.94 : 0.95; // 稍微调低一点摩擦，让形状维持更久
+        this.gravity = type === 'ghost' ? 0.005 : 0.012; 
+        this.decay = random(0.004, 0.007);
     }
 
     update() {
@@ -67,61 +71,72 @@ class Particle {
     draw() {
         if (this.alpha <= 0) return;
         ctx.fillStyle = `hsla(${this.h}, ${this.s}%, ${this.l}%, ${this.alpha})`;
-        // 彻底移除 shadowBlur 阴影，改用 lighter 混合模式实现发光
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.type === 'ghost' ? 0.8 : 1.2, 0, Math.PI * 2);
+        const size = this.type === 'ghost' ? 0.8 : 1.2; 
+        ctx.arc(this.x, this.y, size, 0, Math.PI * 2);
         ctx.fill();
     }
 }
 
 class Firework {
     constructor() {
-        const rangeWidth = width * 0.4;
-        const startX = (width - rangeWidth) / 2;
-        this.x = random(startX, startX + rangeWidth);
-        this.y = height;
-        this.tx = this.x + random(-20, 20);
-        this.ty = random(height * 0.15, height * 0.45);
-        
-        const dist = Math.sqrt(Math.pow(this.tx-this.x, 2) + Math.pow(this.ty-this.y, 2));
-        const speed = dist / 60; 
-        const angle = Math.atan2(this.ty - this.y, this.tx - this.x);
-
-        this.vx = Math.cos(angle) * speed;
-        this.vy = Math.sin(angle) * speed;
-        this.mainColor = Math.random() > 0.2 ? GOLD : OTHERS[Math.floor(Math.random()*OTHERS.length)];
+        const logicalWidth = window.innerWidth;
+        const logicalHeight = window.innerHeight;
+        this.x = random(logicalWidth * 0.2, logicalWidth * 0.8);
+        this.y = logicalHeight;
+        this.ty = random(logicalHeight * 0.25, logicalHeight * 0.33);
+        const dist = this.y - this.ty;
+        this.vy = -Math.sqrt(2 * 0.12 * dist); 
+        this.vx = random(-0.5, 0.5);
+        this.trailColor = getRandomColor();
+        this.burstColor = getRandomColor(this.trailColor);
         this.dead = false;
     }
 
     update() {
-        this.x += this.vx;
-        this.y += this.vy;
-        this.vy += 0.02;
-        if (Math.random() > 0.5) {
-            particles.push(new Particle(this.x, this.y, this.mainColor, random(-0.3, 0.3), random(1, 1.5), 'normal'));
+        this.x += this.vx; this.y += this.vy; this.vy += 0.12;
+        if (Math.random() > 0.4) {
+            particles.push(new Particle(this.x, this.y, this.trailColor, random(-0.4, 0.4), random(0.4, 0.8), 'normal'));
         }
-        if (this.vy >= 0 || Math.abs(this.y - this.ty) < 15) {
-            this.explode();
-            this.dead = true;
-        }
+        if (this.vy >= 0) { this.explode(); this.dead = true; }
     }
 
     explode() {
-        const count = 100;
+        const count = isMobile ? 120 : 180;
+        const isFloral = Math.random() > 0.3; // 50% 概率出花状
+        const petals = Math.floor(random(5, 9)); // 花瓣数量
+        
         for (let i = 0; i < count; i++) {
-            const angle = random(0, Math.PI * 2);
-            const force = random(1, 10);
-            particles.push(new Particle(this.x, this.y, this.mainColor, Math.cos(angle)*force, Math.sin(angle)*force, 'normal'));
-            if (i % 2 === 0) {
-                particles.push(new Particle(this.x, this.y, BLUE, Math.cos(angle)*force*0.5, Math.sin(angle)*force*0.5, 'ghost'));
+            const angle = (Math.PI * 2 / count) * i;
+            let force;
+
+            if (isFloral) {
+                // 花状算法：通过余弦波调制力度
+                const variation = Math.cos(angle * petals) * 2;
+                force = random(4, 7) + variation;
+            } else {
+                // 圆形算法：力量集中在某个区间，不那么死板
+                force = random(3, 5);
+            }
+
+            // 添加一点随机抖动，不要太规整
+            const finalAngle = angle + random(-0.8, 0.8);
+            const vx = Math.cos(finalAngle) * force;
+            const vy = Math.sin(finalAngle) * force;
+
+            particles.push(new Particle(this.x, this.y, this.burstColor, vx, vy, 'normal'));
+            
+            // 磷火残留
+            if (i % 4 === 0) {
+                particles.push(new Particle(this.x, this.y, this.trailColor, vx * 0.5, vy * 0.5, 'ghost'));
             }
         }
     }
 
     draw() {
         ctx.beginPath();
-        ctx.arc(this.x, this.y, 1.5, 0, Math.PI * 2);
-        ctx.fillStyle = `hsl(${this.mainColor.h}, ${this.mainColor.s}%, ${this.mainColor.l}%)`;
+        ctx.arc(this.x, this.y, 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = `hsl(${this.trailColor.h}, ${this.trailColor.s}%, ${this.trailColor.l}%)`;
         ctx.fill();
     }
 }
@@ -130,38 +145,33 @@ function random(min, max) { return Math.random() * (max - min) + min; }
 
 let cooldown = 0;
 function loop(time) {
-    // 强制限制总粒子数，保障低配电脑不卡
-    if (particles.length > 1200) particles.splice(0, particles.length - 1200);
+    const logicalWidth = window.innerWidth;
+    const logicalHeight = window.innerHeight;
+    const maxParticles = isMobile ? 1000 : 2500;
+    if (particles.length > maxParticles) particles.splice(0, particles.length - maxParticles);
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = 'rgba(0, 0, 0, 0.2)'; 
-    ctx.fillRect(0, 0, width, height);
-
+    ctx.fillRect(0, 0, logicalWidth, logicalHeight);
     ctx.globalCompositeOperation = 'lighter';
 
-    // --- 核心修改：规定一次最多出现一个烟花 ---
-    // 只有当 fireworks 数组为空，且冷却时间结束时才发射
     if (fireworks.length === 0 && time > cooldown) {
         fireworks.push(new Firework());
-        // 设置下一发烟花的冷却时间（例如爆炸后等 1-2 秒再发，或者立刻发）
-        cooldown = time + random(500, 1500); 
+        cooldown = time + random(1500, 3000); 
     }
 
     fireworks.forEach((f, i) => {
-        f.update();
-        f.draw();
+        f.update(); f.draw();
         if (f.dead) fireworks.splice(i, 1);
     });
 
     particles.forEach((p, i) => {
-        p.update();
-        p.draw();
+        p.update(); p.draw();
         if (p.alpha <= 0) particles.splice(i, 1);
     });
 
     requestAnimationFrame(loop);
 }
-
 requestAnimationFrame(loop);
 </script>
 </body>
