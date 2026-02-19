@@ -59,7 +59,7 @@ class Particle {
         // 继承该发烟花的独立物理特性
         this.friction = type === 'ghost' ? 0.94 : physics.friction;
         this.gravity = type === 'ghost' ? 0.005 : physics.gravity; 
-        this.decay = random(0.006, 0.012); 
+        this.decay = random(0.01, 0.02); 
     }
 
     update() {
@@ -201,4 +201,5 @@ function loop(time) {
 requestAnimationFrame(loop);
 </script>
 </body>
+
 </html>
